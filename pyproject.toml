@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "colmi-ring-tools"
+version = "0.1.0"
+license = "MIT"
+description = "PC command-line tool for Colmi R09 / R12 smart rings over Bluetooth LE"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "bleak==3.1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+]
+
+[project.scripts]
+crt = "colmi_ring_tools.cli:main"
+colmi-ring-tools = "colmi_ring_tools.cli:main"
+
+[tool.setuptools]
+packages = ["colmi_ring_tools"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
