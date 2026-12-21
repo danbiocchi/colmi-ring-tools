@@ -46,7 +46,7 @@ that `scan` does not match by name needs its address or a label.
 |---|---|
 | `crt label ADDRESS LABEL` | Store a human label (`A`, `B`, `C`) for a ring in the database. No Bluetooth. The label then works as `RING` everywhere. |
 | `crt settings RING` | **Read only.** Print the five measurement settings (heart-rate interval, SpO2, stress, HRV, temperature) and the goals. |
-| `crt settings RING --enable-all`<br>`[--hr-interval 5]` | **Writes settings.** Heart rate on at the interval (5..60 min in steps of 5, default 5), SpO2 / stress / HRV on, temperature on if the ring has the sensor. Sets the ring clock to local time first (the reply says whether there is a temperature sensor). Prints the exact packets before sending them, the clock packet included, then reads everything back. There is no prompt: the flag is the confirmation. |
+| `crt settings RING --enable-all`<br>`[--hr-interval 5]` | **Writes settings.** Heart rate on at the interval (5..60 min in steps of 5, default 5), SpO2 / stress / HRV on, temperature on if the ring has the sensor. Sets the ring clock to local time first (the reply says whether there is a temperature sensor). Prints the exact packets before sending them, the clock packet included, then reads everything back. There is no prompt: the flag is the confirmation. No command switches them off again. |
 | `crt sync RING`<br>`[--days N]` | Read all stored history, one request at a time: steps / calories / distance, heart rate, stress, SpO2, sleep, HRV, temperature. `N` is days back, 0..7 (default 7). Sets the ring clock to local time and changes no settings. Prints a table per data type: requests asked and answered, samples decoded, new / changed / unchanged rows, warnings. |
 | `crt summary RING`<br>`[--date YYYY-MM-DD]`<br>`[--days N]`<br>or `crt summary --all` | No Bluetooth. Print the daily summary from the database (heart rate range and resting HR, steps, SpO2 range, HRV, stress, skin temperature, sleep) for `N` days ending at the date (default: today, 1 day), then what is stored per metric. |
 
@@ -279,4 +279,5 @@ and the test rings have both services.
 
 `raw` shows the ring's raw sensor stream; it does not send bytes you type. A new command goes on the allowlist only
 after it is documented in the protocol notes
-([colmi-ring-firmware docs](https://github.com/danbiocchi/colmi-ring-firmware/tree/main/docs)).
+([colmi-ring-firmware docs](https://github.com/danbiocchi/colmi-ring-firmware/tree/main/docs)), and never if
+they mark it never-send or dangerous.

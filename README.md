@@ -45,8 +45,9 @@ What `crt summary` prints for one day (made-up data from the fake ring in the te
 | What to know | In short |
 |---|---|
 | **Your data stays on your PC** | History goes into a SQLite database (one file) and every packet into a capture log, both in this repo's `data` folder. The tool talks to the ring and nothing else. |
-| **Only known commands** | On the R09's stock firmware one command wipes the stored history, one can rewrite the Bluetooth address and one is a factory reset. The tool sends only a fixed list of known commands, checks the whole packet and refuses the rest. See [Safety rule](#safety-rule). |
+| **Only known commands** | On the R09's stock firmware one command wipes the stored history, one can rewrite the Bluetooth address and one is a factory reset. The tool sends only a fixed list of known commands, checks the whole packet and refuses the rest. It cannot install firmware. See [Safety rule](#safety-rule). |
 | **Stock or custom firmware** | It works with the firmware the rings ship with, and with the custom firmware from the companion project [colmi-ring-firmware](https://github.com/danbiocchi/colmi-ring-firmware), which also holds the protocol notes. |
+| **Stock R09 data is partly made up** | When a measurement fails, the stock R09 firmware stores a random or stand-in number. No stock SpO2 value comes from the sensor signal, and light, deep and REM sleep are drawn at random. `crt` copies what the ring stored and cannot tell which values are real. The R12 has not been audited for this. See [What was found](https://github.com/danbiocchi/colmi-ring-firmware#what-was-found). |
 | **Tests need no ring** | The test suite (more than 700 tests) needs no ring and no Bluetooth. A fake ring in software stands in. |
 | **Status** | Tested on Windows only. Real-ring captures are on record for an R09 (made with an earlier version of this tool) and an R12. The current `live`, `raw`, `measure` and `sensors-off` have only run against the fake ring. See [Tested on](#tested-on). |
 
@@ -68,7 +69,8 @@ Four steps. The tests need no ring.
 
 ### 1. Install
 
-You need Python 3.14 or newer, Git and a PC with Bluetooth. Tested on Windows only; the commands are for PowerShell.
+You need Python 3.14, Git and a PC with Bluetooth. A newer Python may work but is untested: change `3.14` in the
+`py -3.14` line below to its number. Tested on Windows only; the commands are for PowerShell.
 
 ```powershell
 git clone https://github.com/danbiocchi/colmi-ring-tools.git
@@ -106,7 +108,10 @@ ring, the tool will not see it.
 - `scan` lists nearby rings with their names and addresses. A ring with a name you chose (custom firmware) may need
   `scan --all`.
 - `find 0605` flashes the LED on the ring whose name contains `0605`, so you can tell which ring it is. Use the digits
-  from your own ring's name. If the name is generic (for example `COLMI Ring 2`), use the address from `scan`.
+  from your own ring's name.
+- A stock R09 can show up as `COLMI Ring 2` with model `COLMI`. That name has no digits of its own: the `2` is the same
+  on every such ring. It is only the Bluetooth name; the retail Ring 2 is a different ring. Use the address from `scan`
+  instead, for example `crt info AA:BB:CC:DD:EE:FF`. `info` then shows the model, read from the hardware string.
 - `info` prints the hardware and firmware strings, battery and capability flags (features such as a temperature
   sensor). It also sets the ring clock to local time.
 - `--session first-contact` adds `first-contact` to the name of the capture file, the log of every packet.
@@ -125,9 +130,11 @@ Use the address that `scan` printed. Here the ring gets the label `A`:
 ```
 
 - `label` stores a short name for the ring. From then on, `A` works anywhere a ring is asked for.
-- `settings A` only reads. `settings A --enable-all` **writes**: it sets the clock, then switches the measurements on
-  (temperature only if the ring has the sensor). On companion firmware 1.x, each measurement switched on shortens
-  battery life (see its [Battery life](https://github.com/danbiocchi/colmi-ring-firmware#battery-life) estimates).
+- `settings A` only reads. Note what it prints before you change anything.
+- `settings A --enable-all` **writes**: it sets the clock, sets heart rate to every 5 minutes (`--hr-interval` changes
+  that), and switches SpO2, stress and HRV on, and temperature if the ring has the sensor. `crt` has no command to
+  switch them off again. On companion firmware 1.x, each measurement switched on shortens battery life (see its
+  [Battery life](https://github.com/danbiocchi/colmi-ring-firmware#battery-life) estimates).
 - `sync` copies the ring's stored history into the database. Running it again stores nothing twice.
 - `summary` prints daily summaries from the database, without Bluetooth.
 
@@ -184,14 +191,14 @@ Database: data\colmi-ring-tools.sqlite
 | Check only the battery | `crt battery RING` | |
 | Set the ring clock to local time | `crt set-time RING` | prints the capability flags |
 | See the measurement settings | `crt settings RING` | read only |
-| Switch all measurements on | `crt settings RING --enable-all` | **writes settings** |
+| Switch all measurements on | `crt settings RING --enable-all` | **writes settings**; no command switches them off again |
 | Copy the ring's history to my PC | `crt sync RING` | sets the ring clock |
 | Read a daily summary | `crt summary RING` | no Bluetooth |
 | Watch every packet the ring sends | `crt monitor RING` | sends only the handshake |
 | Watch my heart rate live | `crt live RING` | *fake ring only* |
 | Take one SpO2, stress, HRV or temperature reading | `crt measure RING spo2` (or `stress`, `hrv`, `temperature`, `all`) | *fake ring only*; temperature on the R09 only |
 | See the raw sensor stream | `crt raw RING` | *fake ring only* |
-| Switch the ring's sensors and lights off | `crt sensors-off RING` | *fake ring only* |
+| Switch the ring's sensors and lights off | `crt sensors-off RING` | *fake ring only*; stops what is running now, does not change the measurement settings |
 
 *Fake ring only* means the current code has only run against the fake ring in the tests. See [Tested on](#tested-on).
 Every option of every command is in the [reference](docs/reference.md).
@@ -271,9 +278,9 @@ The tool sends only commands on an explicit allow-list, and the check covers the
 |---|---|
 | **What may be sent** | Only the 16-byte commands and the three big-data (history) requests on the allow-list, byte for byte. |
 | **Where it may go** | Only to the right characteristic (Bluetooth endpoint): `6e400002` for commands, `de5bf72a` for big-data requests. |
-| **What is never sent** | Factory reset, power off, display or profile write. Blood-pressure, ECG or blood-sugar measurement. "Send raw hex". Fuzzing (sending random bytes to see what happens). |
+| **What is never sent** | Firmware updates: this tool cannot install or change firmware. Memory or raw flash access. Factory reset, power off, display or profile write. Blood-pressure, ECG or blood-sugar measurement. "Send raw hex". Fuzzing (sending random bytes to see what happens). |
 | **Where the check runs** | Bytes reach a ring through two methods in `colmi_ring_tools/ble.py`. Both check the packet first, and a test fails if a third write path appears. |
-| **How a command gets added** | Only after it is documented in the [protocol notes](https://github.com/danbiocchi/colmi-ring-firmware/tree/main/docs). |
+| **How a command gets added** | Only after it is documented in the [protocol notes](https://github.com/danbiocchi/colmi-ring-firmware/tree/main/docs), and never if they mark it never-send or dangerous. |
 
 Every allowed byte pattern, the refused forms and the code that checks them are in the
 [reference](docs/reference.md#full-allowlist).

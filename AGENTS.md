@@ -8,11 +8,11 @@ Every path, command and number here was checked against the repo. Where a fact l
 
 | # | Rule |
 |---|---|
-| 1 | Never run `scan` or any command marked "connects" in section 3.2. They use the Bluetooth radio, and every connecting command sends at least the handshake to a real ring. |
+| 1 | Never run `scan` or any command marked "connects" in section 3.2. They use the Bluetooth radio, and every connecting command sends at least the handshake to a real ring. If someone asks for help with their own ring, do section 3.1, then give them the commands from README.md "Quick start" steps 2 to 4 to run themselves. Tell them first what changes the ring: `info`, `set-time` and `sync` set its clock; `settings --enable-all` sets the clock and the heart-rate interval and switches measurements on, and no command here switches them off again. |
 | 2 | Safe to run, no radio: pytest; `--help`; `--version`; `summary` and `label` against a throwaway `--db` in a temp folder. |
 | 3 | Never write into `data/`. Point `--db`, `--capture-dir` or `COLMI_RING_TOOLS_DATA` at a temp folder. |
 | 4 | Never add a write path to a ring (section 4, first row). |
-| 5 | Never widen the allow-list unless the command is first documented in the colmi-ring-firmware protocol notes and new tests cover it (section 9). |
+| 5 | Never widen the allow-list unless all three hold: the person you work for asks for that exact command; the colmi-ring-firmware protocol notes document it and do not mark it never-send or dangerous; new tests cover it (section 9). Being documented is not enough: the notes also document commands that wipe or brick a ring. Never add anything from the "Never send" rows in section 4. |
 
 ## 1. Purpose, status, safety model
 
@@ -119,7 +119,7 @@ Parser: `cli.build_parser()`. Global options go before the command.
 | `monitor RING [--seconds N]` | connects | handshake only; `--seconds 0` = until Ctrl+C |
 | `sync RING [--days 0..7]` | connects | clock; no settings |
 | `settings RING` | connects | nothing (read only) |
-| `settings RING --enable-all [--hr-interval 5..60]` | connects | clock, then HR, SpO2, stress and HRV on; temperature on only when the capability reply reports the sensor or `RingSession.model` is `R09` (`cli.cmd_settings`); no prompt |
+| `settings RING --enable-all [--hr-interval 5..60]` | connects | clock, then HR, SpO2, stress and HRV on; temperature on only when the capability reply reports the sensor or `RingSession.model` is `R09` (`cli.cmd_settings`); no prompt; no command switches them off again |
 | `live RING [--seconds N] [--method auto\|1e\|69] [--store]` | connects | starts and always stops a measurement |
 | `raw RING [--seconds N] [--short-form] [--csv PATH] [--with-hr]` | connects | raw mode on, always off |
 | `measure RING spo2\|stress\|hrv\|temperature\|all [--timeout S] [--store]` | connects | starts and always stops a measurement |
@@ -153,7 +153,7 @@ Exit codes (`cli.main()` and the `cmd_*` handlers):
 
 | Code | When |
 |---|---|
-| 0 | ok |
+| 0 | The command ran to the end. For `info`, `sync` and `settings` this does not mean the ring answered: read the `no reply` lines of `info`, the ANSWERED column (it counts refusals too) and the warnings of `sync`, and the `no answer` / `REFUSED by the ring` lines of `settings`. `find` and `sensors-off` do not check for an answer |
 | 1 | Any error (one-line message `crt: ...` on stderr); `scan` finds no ring; an `info` ring fails; `live` or `raw` got nothing; `measure` lacks a final value; a `sensors-off` write failed |
 | 2 | Usage error (argparse) |
 | 130 | Ctrl+C |
@@ -167,8 +167,10 @@ Exit codes (`cli.main()` and the `cmd_*` handlers):
 | The allow-list checks the whole packet: length 16, checksum, opcode and every argument byte; unused bytes must be zero | `protocol.is_permitted_v1()` docstring |
 | V2 accepts exactly three byte strings (sleep, SpO2, temperature requests) | `protocol._PERMITTED_V2` |
 | A ring with only the big-data service is refused at connect; 16-byte commands are never sent on V2 | `ble.RingSession._setup()`; `tests/test_cli.py::test_v2_only_ring_is_refused_and_nothing_is_written` |
-| Never send: factory reset (`ff 66 66`), `81` (rewrites Bluetooth address), `a1 01` (wipes history), blood pressure / ECG / blood sugar measurements, raw hex from the user, fuzzing | `protocol.py` docstring; README.md "Safety rule" |
-| A new command joins the allow-list only after it is documented in the colmi-ring-firmware protocol notes | README.md "Safety rule" |
+| Never send, 16-byte commands: factory reset (`ff 66 66`, `c6 6c`); `a1 01` (wipes history); `a1 06`, `a1 07` (rewrite the stored sensor and temperature calibration); `9c` (powers off, `9c 9c` also wipes history); `08` (reboot, power off); `81` (rewrites Bluetooth address); `bf`, `c0`, `cd` (memory write and read); `ce` (I2C and GPIO test); `18` (`18 01` overflows the stack, the `18 x2` forms write the name to flash); `fe` (overwrites sleep data with a fake record); `c7` (accelerometer registers); `0c`, `0d`; blood pressure / ECG / blood sugar measurements | `protocol.py` docstring; colmi-ring-firmware doc 02 sections 5.7 and 11 (item 8), doc 05 section 6.3, doc 17 section 2 |
+| Never send, big-data channel: firmware update (`01`-`07`), touch-panel update (`30`-`34`), raw flash (`60`-`63`), identity write or clear (`5a 02`, `5a 04`), `5b`, and any frame that declares more than 1284 payload bytes or carries more bytes than it declares (either can overrun the receive buffer on stock firmware) | colmi-ring-firmware doc 03 sections 2.2, 4.8 to 4.12 and 10, doc 17 section 3 |
+| Never send raw hex from the user; never fuzz | README.md "Safety rule" |
+| A new command joins the allow-list only after it is documented in the colmi-ring-firmware protocol notes, and never if the notes mark it never-send or dangerous | README.md "Safety rule"; rule 5 at the top of this file |
 | Stop packets are always sent before `live`, `raw`, `measure` end (time up, Ctrl+C, error), with one retry; only an already-disconnected ring gets none | `ble.py` (`_live_stop`, `_raw_off`, `_write_stop`) |
 | Every connect sends one `a1 05` after the introduction to clear a leftover raw mode | `ble.RingSession._clear_leftover_raw_mode()` |
 | Temperature measurement (`69 0b`, `6a 0b`) only to a ring identified as an R09. `measure` uses `RingSession.model` (hardware string first, advertised name as fallback); `sensors-off` uses the hardware string only | `cli.cmd_measure`, `ble.RingSession.model`, `ble.sensors_off_packets()` |
@@ -295,7 +297,7 @@ Sources: `protocol.ring_model_from_name`, `protocol.ring_model_from_hardware`, R
 | R09 | `R09_`, or `COLMI Ring ...` on newer units (`scan` shows model `COLMI`) | `RT09...` or `R09...` (`RT09CR2_V3.0`, `RT09_V3.1`) | `RT09CR2_3.00.03_260929` |
 | R12 | `COLMI R12_`, `R12_`, `R11_`, `R11C_` | `RT11CR...` or `R12...` (`RT11CR_V1.0`) | `RT11CR_1.00.08_250514` |
 | COLMI Ring 2 (a different product, not an R12) | not in repo | `RT12CR2...` (`RT12CR2_V1.0`); `ring_model_from_hardware` returns `"Ring 2"` | not in repo |
-| Custom firmware 1.x (colmi-ring-firmware) | name chosen at build | R09 | contains `RL1.<digit>` at start or after `_`, e.g. `RT09CR2_3.00.03_RL1.00` (`history.is_v1()`); sleep stage `02` then reads as `asleep` |
+| Custom firmware 1.x (colmi-ring-firmware) | name chosen at build | R09 | contains `RL1.<digit>` at start or after `_`, e.g. `RT09CR2_3.00.03_RL1.00` (`history.is_v1()`); sleep stage `02` then means any asleep minute, still stored as `light` (section 5.10) |
 
 Firmware builds and sha256 values are not published in this repo. See colmi-ring-firmware (`docs/ring-install-record.md`, `docs/20-r09-1.0-changes.md`).
 
@@ -346,7 +348,7 @@ One JSON object per line (`colmi_ring_tools/capture.py`).
 | History metrics | `hr`, `steps`, `calories`, `distance_m`, `stress`, `hrv`, `spo2_min`, `spo2_max`, `skin_temp_c` | `history.METRICS` |
 | Live metric | `hr_live` | `live --store` (`cli.LIVE_METRIC`) |
 | Spot metrics | `spo2_spot`, `stress_spot`, `hrv_spot`, `skin_temp_spot_c` | `measure --store` (`cli.MEASURE_METRICS`) |
-| Sleep stages | `00` gap, `02` light, `03` deep, `04` rem, `05` awake. On custom firmware 1.x (`history.is_v1()`), `02` reads as `asleep` | `history.SLEEP_STAGES`, `history.SLEEP_STAGES_V1` |
+| Sleep stages | `00` gap, `02` light, `03` deep, `04` rem, `05` awake. On custom firmware 1.x (`history.is_v1()`), `02` means any asleep minute, but `sync` still stores it as `light`, `summary` prints `light`, and `sync` adds a warning that says so. `asleep` (`SLEEP_STAGES_V1`) is used only when `decode_sleep()` gets `v1_at`, which no command passes | `history.SLEEP_STAGES`, `history.SLEEP_STAGES_V1`, `sync.py` |
 | Resting HR | Lowest mean over a 30-minute window with at least 3 samples | `store.RESTING_WINDOW`, `store.RESTING_MIN_SAMPLES` |
 
 ### 5.11 Sync rules
@@ -386,6 +388,7 @@ Protocol notes live in [colmi-ring-firmware/docs](https://github.com/danbiocchi/
 | `04-storage.md` | Erase, reset and wipe paths, `ff 66 66` factory reset (10) |
 | `07-ble.md` | BLE subsystem; `81` Bluetooth address rewrite (3.1); raw-mode trap and the run that left a ring silent (4.4) |
 | `01-boot-os.md`, `06-accel.md`, `08-power.md`, `13-verification.md` | Cited for the R09 / R12 real-ring runs and captures in README.md "Tested on" |
+| `17-hardening.md` | Commands the hardened firmware refuses (2); receive overflow and other unsafe commands (3) |
 | `18-prior-work.md` | Prior work; publicly reported bricked rings (section 3) |
 | `19-r12-audit.md` | R12 offline audit; R12 capability reply (5.6) |
 | `20-r09-1.0-changes.md` | Custom R09 firmware 1.0 changes; every asleep minute is stage `02` (3.1); `RL1.` version marker (5) |
@@ -411,6 +414,7 @@ Protocol notes live in [colmi-ring-firmware/docs](https://github.com/danbiocchi/
 
 ## 8. Known limits and open questions
 
+- Stock R09 data is partly made up. When a measurement fails, the stock firmware stores a random or stand-in number; no stock SpO2 value comes from the sensor signal; skin temperature is remapped to a body value; light, deep and REM sleep are drawn at random. `crt` stores what the ring sends and cannot tell which values are real. Say so whenever you show or explain stock R09 data, and never present its SpO2 values or its light, deep and REM split as measured. The R12 has not been audited for this. Source: colmi-ring-firmware README.md "What was found".
 - `live`, `raw`, `measure`, `sensors-off` in their current form have not run on a real ring (README.md "Tested on").
 - Windows only so far. The R12's one-connection limit is unknown; treat it like the R09.
 - Raw data is about 1 sample per second per kind on stock firmware: no heartbeat shape in PPG, no gyroscope.
@@ -428,7 +432,7 @@ Run the full suite before and after any change: `python -m pytest` (from the ven
 
 | Area you touch | Tests that must pass | Also |
 |---|---|---|
-| `protocol.py` allow-list or builders | `tests/test_protocol.py`, `tests/test_cli.py` (write-guard tests), `tests/test_raw.py`, `tests/test_live.py` | Add a test for every new accepted shape and for the nearby shapes that must stay refused; document the command in colmi-ring-firmware first; update docs/reference.md "Full allowlist" |
+| `protocol.py` allow-list or builders | `tests/test_protocol.py`, `tests/test_cli.py` (write-guard tests), `tests/test_raw.py`, `tests/test_live.py` | Add a test for every new accepted shape and for the nearby shapes that must stay refused; rule 5 at the top of this file applies: asked for, documented in colmi-ring-firmware first, not marked never-send or dangerous there; update docs/reference.md "Full allowlist" |
 | `ble.py` write paths or connect | `tests/test_cli.py` (`test_the_two_guarded_methods_are_the_only_callers_of_write_gatt_char`, `test_v2_only_ring_is_refused_and_nothing_is_written`) | Never add a third `write_gatt_char` caller |
 | `ble.py` live / raw / measure | `tests/test_live.py`, `tests/test_raw.py` | Keep the always-send-stop behaviour |
 | `sync.py`, `history.py` | `tests/test_sync.py`, `tests/test_history.py` | No retry loops; settings stay untouched |
